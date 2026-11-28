@@ -7,43 +7,67 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+   
+    use HasUuids, SoftDeletes;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
-        'name',
-        'email',
-        'password',
+        'name', 'last_name', 'email', 'phone', 'status',
+        'must_change_password', 'terms_accepted', 'preferred_language',
     ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
-    protected $hidden = [
-        'password',
-        'remember_token',
-    ];
-
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
+            'must_change_password' => 'boolean',
+            'terms_accepted'       => 'boolean',
         ];
+    }
+
+    /** La contraseña no está en users: vive en la tabla credentials. */
+    public function credential(): HasOne
+    {
+        return $this->hasOne(Credential::class, 'user_id');
+    }
+
+    public function getAuthPassword(): string
+    {
+        return $this->credential?->password_hash ?? '';
+    }
+
+    /** Esta base no tiene columna remember_token. */
+    public function getRememberTokenName(): string
+    {
+        return '';
+    }
+
+    /** Roles vigentes (no revocados). */
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'user_roles')
+            ->withPivot(['institution_id', 'assigned_at', 'revoked_at'])
+            ->wherePivotNull('revoked_at');
+    }
+
+    public function hasRole(string $code): bool
+    {
+        return $this->roles->contains('code', $code);
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(InstitutionMembership::class);
+    }
+
+    public function fullName(): string
+    {
+        return trim($this->name.' '.$this->last_name);
     }
 }
